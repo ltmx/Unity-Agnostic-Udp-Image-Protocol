@@ -1,0 +1,16 @@
+{
+	"name": "QuestVision.StreamUdp.Editor",
+	"rootNamespace": "QuestVision.StreamUdp.Editor",
+	"references": [
+		"QuestVision.StreamUdp"
+	],
+	"includePlatforms": [
+		"Editor"
+	],
+	"excludePlatforms": [],
+	"allowUnsafeCode": false,
+	"autoReferenced": true,
+	"defineConstraints": [],
+	"versionDefines": [],
+	"noEngineReferences": false
+}

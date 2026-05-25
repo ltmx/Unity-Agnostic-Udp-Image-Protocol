@@ -1,0 +1,14 @@
+{
+  "name": "QuestVision.StreamUdp",
+  "rootNamespace": "QuestVision.StreamUdp",
+  "references": [
+    "Unity.Collections"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
