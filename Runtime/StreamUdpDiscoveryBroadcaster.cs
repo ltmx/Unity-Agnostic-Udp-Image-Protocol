@@ -6,8 +6,8 @@ namespace QuestVision.StreamUdp
 	/// Periodic RECEIVER_HERE announcements via broadcast, subnet broadcast, and gateway unicast.
 	public sealed class StreamUdpDiscoveryBroadcaster : IDisposable
 	{
-		private float _accumulator;
-		private bool  _disposed;
+		float _accumulator;
+		bool  _disposed;
 
 		public void Dispose() => _disposed = true;
 

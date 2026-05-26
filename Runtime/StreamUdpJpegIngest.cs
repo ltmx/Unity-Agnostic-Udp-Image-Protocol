@@ -18,25 +18,25 @@ namespace QuestVision.StreamUdp
 
 	public sealed class StreamUdpJpegIngest
 	{
-		private const int ReceiveBufferBytes = 2 * 1024 * 1024;
+		const int ReceiveBufferBytes = 2 * 1024 * 1024;
 
-		private UdpClient _udp;
-		private Thread    _recvThread;
-		private volatile bool _running;
+		UdpClient     _udp;
+		Thread        _recvThread;
+		volatile bool _running;
 
-		private readonly Dictionary<uint, ReassemblyBuffer> _frames = new();
-		private readonly ConcurrentQueue<CompletedJpegFrame> _readyQueue = new();
+		readonly Dictionary<uint, ReassemblyBuffer>  _frames     = new();
+		readonly ConcurrentQueue<CompletedJpegFrame> _readyQueue = new();
 
-		private long _lifetimeUdpPackets;
-		private long _lifetimeUdpBytes;
-		private long _lifetimeAssembledJpegFrames;
-		private long _lifetimeDecodedJpegFrames;
-		private readonly object _recvDiagLock = new();
-		private string _lastRemoteEndPoint = "—";
-		private string _lastPacketUtc       = "—";
+		long            _lifetimeUdpPackets;
+		long            _lifetimeUdpBytes;
+		long            _lifetimeAssembledJpegFrames;
+		long            _lifetimeDecodedJpegFrames;
+		readonly object _recvDiagLock       = new();
+		string          _lastRemoteEndPoint = "—";
+		string          _lastPacketUtc      = "—";
 
-		private volatile bool _firstDatagramLogged;
-		private int _listenPort;
+		volatile bool _firstDatagramLogged;
+		int           _listenPort;
 
 		public bool LogEachUdpPacket { get; set; }
 		public bool LogFirstDatagram { get; set; } = true;
@@ -142,7 +142,7 @@ namespace QuestVision.StreamUdp
 
 		public bool HasReceivedAnyUdpPacket() => Volatile.Read(ref _lifetimeUdpPackets) > 0;
 
-		private sealed class ReassemblyBuffer
+		sealed class ReassemblyBuffer
 		{
 			public readonly byte[]              Data;
 			public readonly bool[]              Received;
@@ -165,7 +165,7 @@ namespace QuestVision.StreamUdp
 			public bool IsComplete => ReceivedCount == TotalChunks;
 		}
 
-		private void ReceiveLoop()
+		void ReceiveLoop()
 		{
 			IPEndPoint any = new(IPAddress.Any, 0);
 			Debug.Log("[Receiver] ReceiveLoop started.");
@@ -300,7 +300,7 @@ namespace QuestVision.StreamUdp
 			Debug.Log("[Receiver] ReceiveLoop exited.");
 		}
 
-		private uint GetNewestFrameId()
+		uint GetNewestFrameId()
 		{
 			uint max = 0;
 			foreach(uint id in _frames.Keys)

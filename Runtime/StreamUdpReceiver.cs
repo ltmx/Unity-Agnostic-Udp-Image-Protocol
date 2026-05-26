@@ -1,10 +1,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Linq;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
-using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,11 +8,11 @@ namespace QuestVision.StreamUdp
 {
 	public class StreamUdpReceiver : MonoBehaviour
 	{
-		[SerializeField] private int listenPort    = 9000;
-		[SerializeField] private int discoveryPort = 9001;
+		[SerializeField] int listenPort    = 9000;
+		[SerializeField] int discoveryPort = 9001;
 
-		private const string DiscoveryMessage  = "RECEIVER_HERE";
-		private const float  BroadcastInterval = 1f;
+		const string DiscoveryMessage  = "RECEIVER_HERE";
+		const float  BroadcastInterval = 1f;
 
 		public RawImage      outputRawImage;
 		public RenderTexture outputRenderTexture;
@@ -51,20 +47,20 @@ namespace QuestVision.StreamUdp
 		[Tooltip("Write images/<stem>.json next to each .jpg with dimensions and ids.")]
 		public bool writePerFrameJsonSidecar = true;
 
-		private StreamUdpJpegIngest       _ingest;
-		private StreamUdpDiscoveryHost    _discoveryHost;
+		StreamUdpJpegIngest    _ingest;
+		StreamUdpDiscoveryHost _discoveryHost;
 
-		private Texture2D _decodeTex;
-		private int       _framesDecoded;
-		private float     _statsTimer;
+		Texture2D _decodeTex;
+		int       _framesDecoded;
+		float     _statsTimer;
 
-		private string _sessionRootPath;
-		private string _imagesDir;
-		private string _posesJsonlPath;
-		private int    _recordSequence;
-		private bool   _recordingStartFailed;
+		string _sessionRootPath;
+		string _imagesDir;
+		string _posesJsonlPath;
+		int    _recordSequence;
+		bool   _recordingStartFailed;
 
-		private void Awake()
+		void Awake()
 		{
 			_ingest = new StreamUdpJpegIngest
 			{
@@ -99,7 +95,7 @@ namespace QuestVision.StreamUdp
 				Debug.Log($"[Receiver] Listening on UDP port {listenPort}");
 		}
 
-		private void OnDestroy()
+		void OnDestroy()
 		{
 			_ingest?.Stop();
 			_ingest = null;
@@ -110,9 +106,9 @@ namespace QuestVision.StreamUdp
 			StopRecordingSession();
 		}
 
-		private static void LogLocalAddresses() => Debug.Log(StreamUdpNetworkUtils.FormatLocalIPv4ListForLog());
+		static void LogLocalAddresses() => Debug.Log(StreamUdpNetworkUtils.FormatLocalIPv4ListForLog());
 
-		private void Update()
+		void Update()
 		{
 			if(_ingest == null)
 				return;
@@ -148,7 +144,7 @@ namespace QuestVision.StreamUdp
 			_framesDecoded = 0;
 		}
 
-		private string BuildPeriodicReceiveDiagSuffix(UdpReceiveDebugSnapshot s)
+		string BuildPeriodicReceiveDiagSuffix(UdpReceiveDebugSnapshot s)
 		{
 			return "UDP pkts: " + s.TotalUdpPackets + "  bytes: " + s.TotalUdpBytes + "  assembled→queue: " + s.TotalAssembledJpegFrames +
 			       "  decoded(lifetime): " + s.TotalDecodedJpegFrames + "  last: " + s.LastRemoteEndPoint + " @ " + s.LastPacketTimeUtc;
@@ -167,7 +163,7 @@ namespace QuestVision.StreamUdp
 			          "  (UDP is not TCP; 'no connection' is normal.)");
 		}
 
-		private void DecodeAndDisplay(CompletedJpegFrame pending)
+		void DecodeAndDisplay(CompletedJpegFrame pending)
 		{
 			byte[] jpeg = pending.JpegBytes;
 			if(logEachDecodedFrame)
@@ -193,7 +189,7 @@ namespace QuestVision.StreamUdp
 			_framesDecoded++;
 		}
 
-		private void StartRecordingSession()
+		void StartRecordingSession()
 		{
 			try
 			{
@@ -231,7 +227,7 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private void StopRecordingSession()
+		void StopRecordingSession()
 		{
 			if(_sessionRootPath == null) return;
 			Debug.Log($"[Receiver] Recording stopped. Session: {_sessionRootPath}  (frames saved: {_recordSequence})");
@@ -240,7 +236,7 @@ namespace QuestVision.StreamUdp
 			_posesJsonlPath = null;
 		}
 
-		private void SaveRecordedFrame(byte[] jpegBytes, CompletedJpegFrame pending, int width, int height)
+		void SaveRecordedFrame(byte[] jpegBytes, CompletedJpegFrame pending, int width, int height)
 		{
 			if(_imagesDir == null || _posesJsonlPath == null) return;
 
@@ -312,11 +308,11 @@ namespace QuestVision.StreamUdp
 
 #if UNITY_EDITOR
 		[ContextMenu("Debug/Log UDP receive diagnostics")]
-		private void ContextMenuLogReceiveDiagnostics() => LogReceiveDiagnostics();
+		void ContextMenuLogReceiveDiagnostics() => LogReceiveDiagnostics();
 #endif
 
 		[Serializable]
-		private class FramePoseRecord
+		class FramePoseRecord
 		{
 			public long   stream_frame_id;
 			public int    record_index;
@@ -333,7 +329,7 @@ namespace QuestVision.StreamUdp
 		}
 
 		[Serializable]
-		private class SessionManifest
+		class SessionManifest
 		{
 			public string created_utc;
 			public string listen_port;

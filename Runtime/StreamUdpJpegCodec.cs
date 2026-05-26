@@ -66,7 +66,15 @@ namespace QuestVision.StreamUdp
 			}
 
 			if (texture)
+			{
+#if UNITY_EDITOR
+				Object.DestroyImmediate(texture);
+#else
 				Object.Destroy(texture);
+#endif
+				
+			}
+				
 			texture = decoded;
 			return true;
 		}

@@ -1,26 +1,19 @@
-using System;
-using System.Net;
-using System.Net.NetworkInformation;
-using BC = System.BitConverter;
-
 namespace QuestVision.StreamUdp
 {
-	/// <summary>
 	/// Simplified framing for TCP stream (no chunking required).
 	/// Reuses the same metadata structure as UDP.
-	/// </summary>
 	public static class StreamTcpProtocol
 	{
 		public const ushort ProtocolVersionV2 = 2;
 		public const int HeaderV2Size = 52; // 4 (frameId) + 4 (bytes) + 2 (ver) + 2 (res) + 12 (pos) + 16 (rot) + 16 (intrinsics)
 
-		private const int OffsetFrameId         = 0;
-		private const int OffsetTotalBytes      = 4;
-		private const int OffsetProtocolVersion = 8;
-		private const int OffsetReserved        = 10;
-		private const int OffsetPosX            = 12;
-		private const int OffsetQx              = 24;
-		private const int OffsetFx              = 40;
+		const int OffsetFrameId         = 0;
+		const int OffsetTotalBytes      = 4;
+		const int OffsetProtocolVersion = 8;
+		const int OffsetReserved        = 10;
+		const int OffsetPosX            = 12;
+		const int OffsetQx              = 24;
+		const int OffsetFx              = 40;
 
 		public static void WriteHeaderV2(byte[] packet, uint frameId, int totalPayloadBytes, in StreamFrameMetadata meta)
 		{

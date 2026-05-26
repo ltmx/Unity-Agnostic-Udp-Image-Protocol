@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -27,25 +26,25 @@ namespace QuestVision.StreamUdp
 		public string LastConnectError { get; private set; }
 		public bool IsStreamConnected => IsWebSocketConnected();
 
-		private TcpClient  _tcp;
-		private NetworkStream _tcpStream;
-		private UdpClient  _discoveryClient;
-		private IPEndPoint _endpoint;
-		private IPEndPoint _alternateEndpoint;
-		private readonly object _endpointLock = new();
+		TcpClient       _tcp;
+		NetworkStream   _tcpStream;
+		UdpClient       _discoveryClient;
+		IPEndPoint      _endpoint;
+		IPEndPoint      _alternateEndpoint;
+		readonly object _endpointLock = new();
 
-		private Thread _sendThread;
-		private Thread _discoveryThread;
+		Thread _sendThread;
+		Thread _discoveryThread;
 
-		private int _discoveryDatagramCount;
-		private int _connectFailCount;
-		private DateTime _lastConnectFailLogTime = DateTime.MinValue;
+		int      _discoveryDatagramCount;
+		int      _connectFailCount;
+		DateTime _lastConnectFailLogTime = DateTime.MinValue;
 
-		private byte[]              _pendingData;
-		private uint                _pendingFrameId;
-		private StreamFrameMetadata _pendingMeta;
-		private readonly object     _lock = new();
-		private bool                _running;
+		byte[]              _pendingData;
+		uint                _pendingFrameId;
+		StreamFrameMetadata _pendingMeta;
+		readonly object     _lock = new();
+		bool                _running;
 
 		public bool IsRunning => _running;
 		public bool HasEndpoint
@@ -193,7 +192,7 @@ namespace QuestVision.StreamUdp
 			DisconnectTcp();
 		}
 
-		private bool IsWebSocketConnected()
+		bool IsWebSocketConnected()
 		{
 			if(_tcp == null || _tcpStream == null)
 				return false;
@@ -209,7 +208,7 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private void DisconnectTcp()
+		void DisconnectTcp()
 		{
 			try { _tcpStream?.Close(); } catch { }
 			try { _tcp?.Close(); } catch { }
@@ -217,7 +216,7 @@ namespace QuestVision.StreamUdp
 			_tcp = null;
 		}
 
-		private void DiscoveryLoop()
+		void DiscoveryLoop()
 		{
 			try
 			{
@@ -297,7 +296,7 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private void ApplyDiscoveredReceiver(IPAddress embeddedIp, IPAddress packetSource)
+		void ApplyDiscoveredReceiver(IPAddress embeddedIp, IPAddress packetSource)
 		{
 			IPAddress connectIp = PickConnectAddress(embeddedIp, packetSource);
 			if(connectIp == null)
@@ -339,17 +338,17 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private static bool EqualsAlternate(IPEndPoint a, IPEndPoint b) =>
+		static bool EqualsAlternate(IPEndPoint a, IPEndPoint b) =>
 			a == null ? b == null : b != null && a.Address.Equals(b.Address);
 
-		private static IPAddress PickConnectAddress(IPAddress embeddedIp, IPAddress packetSource)
+		static IPAddress PickConnectAddress(IPAddress embeddedIp, IPAddress packetSource)
 		{
 			if(packetSource != null && !packetSource.Equals(IPAddress.Any) && !packetSource.Equals(IPAddress.Broadcast))
 				return packetSource;
 			return embeddedIp;
 		}
 
-		private bool TryConnectWebSocket(IPEndPoint ep, out Exception error)
+		bool TryConnectWebSocket(IPEndPoint ep, out Exception error)
 		{
 			error = null;
 			try
@@ -392,7 +391,7 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private static string FormatConnectError(Exception ex)
+		static string FormatConnectError(Exception ex)
 		{
 			string msg = ex.Message;
 			if(ex is SocketException se &&
@@ -412,7 +411,7 @@ namespace QuestVision.StreamUdp
 			return msg;
 		}
 
-		private void SendLoop()
+		void SendLoop()
 		{
 			byte[] lastSent = null;
 			if(LogStreamDestination)
@@ -469,7 +468,7 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private bool SendFrame(byte[] payload, uint frameId, StreamFrameMetadata meta, IPEndPoint ep)
+		bool SendFrame(byte[] payload, uint frameId, StreamFrameMetadata meta, IPEndPoint ep)
 		{
 			int totalBytes = payload.Length;
 			var appPacket = new byte[StreamTcpProtocol.HeaderV2Size + totalBytes];

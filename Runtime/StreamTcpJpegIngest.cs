@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -12,23 +11,23 @@ namespace QuestVision.StreamUdp
 {
 	public sealed class StreamTcpJpegIngest
 	{
-		private TcpListener _listener;
-		private TcpClient   _client;
-		private Thread      _acceptThread;
-		private Thread      _recvThread;
-		private volatile bool _running;
+		TcpListener   _listener;
+		TcpClient     _client;
+		Thread        _acceptThread;
+		Thread        _recvThread;
+		volatile bool _running;
 
-		private readonly ConcurrentQueue<CompletedJpegFrame> _readyQueue = new();
+		readonly ConcurrentQueue<CompletedJpegFrame> _readyQueue = new();
 
-		private long _lifetimeTcpConnections;
-		private long _lifetimeTcpBytes;
-		private long _lifetimeAssembledJpegFrames;
-		private long _lifetimeDecodedJpegFrames;
-		private readonly object _recvDiagLock = new();
-		private string _lastRemoteEndPoint = "—";
-		private string _lastPacketUtc       = "—";
+		long            _lifetimeTcpConnections;
+		long            _lifetimeTcpBytes;
+		long            _lifetimeAssembledJpegFrames;
+		long            _lifetimeDecodedJpegFrames;
+		readonly object _recvDiagLock       = new();
+		string          _lastRemoteEndPoint = "—";
+		string          _lastPacketUtc      = "—";
 
-		private int _listenPort;
+		int _listenPort;
 
 		public bool LogEachTcpPacket { get; set; }
 		public bool VerboseChunkLogs { get; set; }
@@ -104,7 +103,7 @@ namespace QuestVision.StreamUdp
 
 		public bool HasReceivedAnyTcpPacket() => Volatile.Read(ref _lifetimeTcpConnections) > 0;
 
-		private void AcceptLoop()
+		void AcceptLoop()
 		{
 			Debug.Log($"[Receiver] WebSocket AcceptLoop started on port {_listenPort}.");
 
@@ -140,7 +139,7 @@ namespace QuestVision.StreamUdp
 			Debug.Log("[Receiver] WebSocket AcceptLoop exited.");
 		}
 
-		private void ReceiveLoop(object clientObj)
+		void ReceiveLoop(object clientObj)
 		{
 			TcpClient client = (TcpClient)clientObj;
 			NetworkStream stream = client.GetStream();
@@ -215,7 +214,7 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private static bool TryPerformWebSocketHandshake(NetworkStream stream, out string error)
+		static bool TryPerformWebSocketHandshake(NetworkStream stream, out string error)
 		{
 			error = null;
 			byte[] buf = new byte[4096];
@@ -260,7 +259,7 @@ namespace QuestVision.StreamUdp
 			return false;
 		}
 
-		private static string ExtractHeaderValue(string headers, string headerName)
+		static string ExtractHeaderValue(string headers, string headerName)
 		{
 			foreach(string line in headers.Split('\n'))
 			{
@@ -275,7 +274,7 @@ namespace QuestVision.StreamUdp
 			return null;
 		}
 
-		private static bool TryReadWebSocketBinaryFrame(NetworkStream stream, out byte[] payload)
+		static bool TryReadWebSocketBinaryFrame(NetworkStream stream, out byte[] payload)
 		{
 			payload = null;
 			byte[] header = new byte[2];
@@ -336,7 +335,7 @@ namespace QuestVision.StreamUdp
 			return true;
 		}
 
-		private static bool ReadExact(NetworkStream stream, byte[] buffer, int offset, int size)
+		static bool ReadExact(NetworkStream stream, byte[] buffer, int offset, int size)
 		{
 			int totalRead = 0;
 			while(totalRead < size)

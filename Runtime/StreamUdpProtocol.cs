@@ -18,15 +18,15 @@ namespace QuestVision.StreamUdp
 		/// V1 (12) + ushort ver + ushort reserved + 3 pos + 4 rot + fx fy cx cy.
 		public const int HeaderV2Size = 60;
 
-		private const int OffsetFrameId         = 0;
-		private const int OffsetChunkIndex      = 4;
-		private const int OffsetTotalChunks     = 6;
-		private const int OffsetTotalBytes      = 8;
-		private const int OffsetProtocolVersion = 12;
-		private const int OffsetReserved        = 14;
-		private const int OffsetPosX            = 16;
-		private const int OffsetQx              = 28;
-		private const int OffsetFx              = 44;
+		const int OffsetFrameId         = 0;
+		const int OffsetChunkIndex      = 4;
+		const int OffsetTotalChunks     = 6;
+		const int OffsetTotalBytes      = 8;
+		const int OffsetProtocolVersion = 12;
+		const int OffsetReserved        = 14;
+		const int OffsetPosX            = 16;
+		const int OffsetQx              = 28;
+		const int OffsetFx              = 44;
 
 		/// Return 12 for legacy sender or 60 when V2 marker is present.
 		public static int DetectHeaderSize(byte[] packet, int packetLength)

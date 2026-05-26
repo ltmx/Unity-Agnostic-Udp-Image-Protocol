@@ -22,21 +22,21 @@ namespace QuestVision.StreamUdp
 		public long TotalSentFrames { get; private set; }
 		public long TotalSentBytes  { get; private set; }
 
-		private UdpClient  _udp;
-		private UdpClient  _discoveryClient;
-		private IPEndPoint _endpoint;
-		private readonly object _endpointLock = new();
+		UdpClient       _udp;
+		UdpClient       _discoveryClient;
+		IPEndPoint      _endpoint;
+		readonly object _endpointLock = new();
 
-		private Thread _sendThread;
-		private Thread _discoveryThread;
+		Thread _sendThread;
+		Thread _discoveryThread;
 
-		private int _discoveryDatagramCount;
+		int _discoveryDatagramCount;
 
-		private byte[]              _pendingData;
-		private uint                _pendingFrameId;
-		private StreamFrameMetadata _pendingMeta;
-		private readonly object     _lock = new();
-		private bool                _running;
+		byte[]              _pendingData;
+		uint                _pendingFrameId;
+		StreamFrameMetadata _pendingMeta;
+		readonly object     _lock = new();
+		bool                _running;
 
 		public bool IsRunning => _running;
 		public bool HasEndpoint
@@ -189,7 +189,7 @@ namespace QuestVision.StreamUdp
 			_udp = null;
 		}
 
-		private void DiscoveryLoop()
+		void DiscoveryLoop()
 		{
 			try
 			{
@@ -269,7 +269,7 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private void ApplyDiscoveredReceiver(IPAddress address)
+		void ApplyDiscoveredReceiver(IPAddress address)
 		{
 			lock(_endpointLock)
 			{
@@ -294,7 +294,7 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private void SendLoop()
+		void SendLoop()
 		{
 			byte[] lastSent = null;
 
@@ -326,7 +326,7 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		private void SendFrame(byte[] payload, uint frameId, StreamFrameMetadata meta, IPEndPoint ep)
+		void SendFrame(byte[] payload, uint frameId, StreamFrameMetadata meta, IPEndPoint ep)
 		{
 			int totalBytes = payload.Length;
 			var totalChunks = (ushort)Mathf.CeilToInt((float)totalBytes / StreamUdpProtocol.ChunkSize);
