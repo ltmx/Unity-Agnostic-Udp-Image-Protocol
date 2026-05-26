@@ -19,14 +19,16 @@ namespace QuestVision.StreamUdp
 		public bool   LogStreamDestination { get; set; } = true;
 		public bool   LogEachCompletedFrame { get; set; } = true;
 
+		public long TotalSentFrames { get; private set; }
+		public long TotalSentBytes  { get; private set; }
+
 		private UdpClient  _udp;
-		private UdpClient  _discoveryListener;
+		private UdpClient  _discoveryClient;
 		private IPEndPoint _endpoint;
 		private readonly object _endpointLock = new();
 
 		private Thread _sendThread;
 		private Thread _discoveryThread;
-		private Thread _beaconThread;
 
 		private int _discoveryDatagramCount;
 
@@ -70,8 +72,6 @@ namespace QuestVision.StreamUdp
 			_running = true;
 			_discoveryThread = new Thread(DiscoveryLoop) { IsBackground = true, Name = "UDP-Discovery" };
 			_discoveryThread.Start();
-			_beaconThread = new Thread(SenderBeaconLoop) { IsBackground = true, Name = "UDP-Sender-Beacon" };
-			_beaconThread.Start();
 
 			if(LogStreamDestination)
 			{
@@ -85,7 +85,7 @@ namespace QuestVision.StreamUdp
 		public void BeginSending()
 		{
 			_udp?.Close();
-			_udp = new UdpClient();
+			_udp = new UdpClient(AddressFamily.InterNetwork);
 			_udp.Client.SendBufferSize = 2 * 1024 * 1024;
 
 			lock(_endpointLock)
@@ -179,13 +179,12 @@ namespace QuestVision.StreamUdp
 			_running = false;
 			try
 			{
-				_discoveryListener?.Close();
+				_discoveryClient?.Close();
 			}
 			catch { }
 
 			_sendThread?.Join(500);
 			_discoveryThread?.Join(1500);
-			_beaconThread?.Join(1500);
 			_udp?.Close();
 			_udp = null;
 		}
@@ -194,26 +193,45 @@ namespace QuestVision.StreamUdp
 		{
 			try
 			{
-				_discoveryListener = new UdpClient();
-				_discoveryListener.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-				_discoveryListener.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
-				_discoveryListener.Client.ReceiveTimeout = 500;
+				_discoveryClient = new UdpClient(AddressFamily.InterNetwork);
+				_discoveryClient.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+				_discoveryClient.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+				_discoveryClient.EnableBroadcast = true;
+				_discoveryClient.Client.ReceiveTimeout = 500;
 
-				Debug.Log($"[Sender] Discovery: listening on *:{DiscoveryPort} for PC (broadcast / subnet broadcast / unicast)…");
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN || UNITY_WSA
+				const int SIO_UDP_CONNRESET = -1744830452;
+				try { _discoveryClient.Client.IOControl(SIO_UDP_CONNRESET, new byte[] { 0, 0, 0, 0 }, null); } catch { }
+#endif
+
+				var localEndPoint = _discoveryClient.Client.LocalEndPoint as IPEndPoint;
+				int localPort = localEndPoint?.Port ?? DiscoveryPort;
+				Debug.Log($"[Sender] Discovery: listening on *:{localPort} for PC (broadcasts + unicast replies; beacons → :{DiscoveryPort})…");
+
+				byte[] beaconPayload = StreamUdpDiscovery.BuildSenderBeaconPayload();
+				int beaconTicks = 0;
 
 				while(_running)
 				{
+					if(beaconTicks++ % 4 == 0)
+					{
+						StreamUdpDiscoveryTransport.SendStats stats =
+							StreamUdpDiscoveryTransport.SendPayloadFromBoundClient(_discoveryClient, beaconPayload, DiscoveryPort);
+						if(LogStreamDestination && beaconTicks <= 4)
+							Debug.Log($"[Sender] Beacon: {StreamUdpDiscovery.SenderBeacon} from :{localPort} → :{DiscoveryPort}  total={stats.Total}");
+					}
+
 					IPEndPoint remote = new(IPAddress.Any, 0);
 					byte[] data;
 					try
 					{
-						data = _discoveryListener.Receive(ref remote);
+						data = _discoveryClient.Receive(ref remote);
 					}
 					catch(SocketException ex)
 					{
 						if(!_running)
 							break;
-						if(ex.SocketErrorCode is SocketError.TimedOut or SocketError.WouldBlock)
+						if(ex.SocketErrorCode is SocketError.TimedOut or SocketError.WouldBlock or SocketError.ConnectionReset)
 							continue;
 						break;
 					}
@@ -227,8 +245,11 @@ namespace QuestVision.StreamUdp
 					}
 
 					if(LogStreamDestination)
-						Debug.Log($"[Sender] Discovery: received from {remote} → using PC {receiverIp}:{StreamPort}");
-					ApplyDiscoveredReceiver(receiverIp);
+					{
+						string logIp = receiverIp != null ? receiverIp.ToString() : remote.Address.ToString();
+						Debug.Log($"[Sender] Discovery: received from {remote} → using PC {logIp}:{StreamPort}");
+					}
+					ApplyDiscoveredReceiver(receiverIp ?? remote.Address);
 				}
 			}
 			catch(Exception ex)
@@ -240,25 +261,11 @@ namespace QuestVision.StreamUdp
 			{
 				try
 				{
-					_discoveryListener?.Close();
+					_discoveryClient?.Close();
 				}
 				catch { }
 
-				_discoveryListener = null;
-			}
-		}
-
-		private void SenderBeaconLoop()
-		{
-			if(LogStreamDestination)
-				Debug.Log($"[Sender] Beacon: {StreamUdpDiscovery.SenderBeacon} via broadcast/subnet/gateway → :{DiscoveryPort} every 2s…");
-
-			while(_running)
-			{
-				StreamUdpDiscoveryTransport.BeaconSenderEverywhere(DiscoveryPort);
-
-				for(int i = 0; i < 20 && _running; i++)
-					Thread.Sleep(100);
+				_discoveryClient = null;
 			}
 		}
 
@@ -344,6 +351,9 @@ namespace QuestVision.StreamUdp
 
 				if(i % 10 == 9) Thread.Sleep(1);
 			}
+
+			TotalSentFrames++;
+			TotalSentBytes += totalBytes;
 
 			if(LogEachCompletedFrame)
 				Debug.Log($"[Sender] Sent frame {frameId}  → UDP {ep.Address}:{StreamPort}  {totalBytes} B  {totalChunks} chunks  (v2 JPEG)");

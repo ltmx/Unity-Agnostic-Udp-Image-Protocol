@@ -10,13 +10,14 @@ namespace QuestVision.StreamUdp.Editor
 {
 	public class UdpStreamPreviewWindow : EditorWindow
 	{
-		StreamUdpJpegIngest ingest;
+		StreamTcpJpegIngest ingest;
 		StreamUdpDiscoveryHost discoveryHost;
 
 		IntegerField listenPortField;
 		IntegerField discoveryPortField;
 		Toggle discoveryToggle;
 		Toggle discoveryLogToggle;
+		Toggle verboseLogToggle;
 
 		Toggle recordToggle;
 		TextField sessionPrefixField;
@@ -53,6 +54,7 @@ namespace QuestVision.StreamUdp.Editor
 		float lastEditorTime;
 		float evictAccum;
 		float waitHintAccum;
+		bool firewallIsConfigured;
 
 		void OnEnable() =>
 			lastEditorTime = (float)EditorApplication.timeSinceStartup;
@@ -93,6 +95,18 @@ namespace QuestVision.StreamUdp.Editor
 			discoveryLogToggle = new Toggle("Log discovery broadcasts") { value = true };
 			discoveryLogToggle.FlexGrow(1).Font(11);
 			discLogRow.Add(discoveryLogToggle);
+
+			verboseLogToggle = new Toggle("Verbose WebSocket logs") { value = false };
+			verboseLogToggle.FlexGrow(1).Font(11);
+			verboseLogToggle.RegisterValueChangedCallback(evt => 
+			{
+				if (ingest != null)
+				{
+					ingest.LogEachTcpPacket = evt.newValue;
+					ingest.VerboseChunkLogs = evt.newValue;
+				}
+			});
+			discLogRow.Add(verboseLogToggle);
 			conn.Add(discLogRow);
 
 			VisualElement ctrlRow = new VisualElement().FlexRow().Margin(0, 0, 10, 4);
@@ -120,7 +134,7 @@ namespace QuestVision.StreamUdp.Editor
 			body.Add(recording);
 
 			Foldout stats = StreamUdpEditorUi.MakeSectionFoldout("Statistics");
-			pillUdp = StreamUdpEditorUi.MakeStatPill("UDP pkts", "—", new Color(0.25f, 0.55f, 0.75f));
+			pillUdp = StreamUdpEditorUi.MakeStatPill("WS Conns", "—", new Color(0.25f, 0.55f, 0.75f));
 			pillBytes = StreamUdpEditorUi.MakeStatPill("Bytes", "—", new Color(0.45f, 0.5f, 0.75f));
 			pillInflight = StreamUdpEditorUi.MakeStatPill("In-flight", "—", new Color(0.55f, 0.4f, 0.75f));
 			pillDecoded = StreamUdpEditorUi.MakeStatPill("Decoded", "—", new Color(0.3f, 0.75f, 0.45f));
@@ -169,7 +183,7 @@ namespace QuestVision.StreamUdp.Editor
 				.Margin(0, 0, 4, 0)
 				.AddTo(section);
 
-			new Label("Allow inbound UDP on the listen + discovery ports (fixes blocked preview on PC).")
+			new Label("Allow inbound TCP on the stream port and UDP on stream + discovery ports.")
 				.Font(10)
 				.TextColor(new Color(0.6f, 0.68f, 0.74f))
 				.Margin(0, 0, 6, 0)
@@ -205,9 +219,9 @@ namespace QuestVision.StreamUdp.Editor
 				.BorderBottom(2, new Color(0.2f, 0.45f, 0.65f))
 				.BorderTopRadius(4);
 
-			new Label("UDP Stream Preview").Font(16, FontStyle.Bold)
+			new Label("WebSocket Stream Preview").Font(16, FontStyle.Bold)
 				.TextColor(new Color(0.35f, 0.85f, 0.95f)).AddTo(header);
-			new Label("Last JPEG frame from chunked UDP (editor time, no Play Mode required)").Font(10)
+			new Label("Last JPEG frame from WebSocket stream (UDP discovery, WS payload on port 9000)").Font(10)
 				.TextColor(new Color(0.55f, 0.72f, 0.82f)).AddTo(header);
 			return header;
 		}
@@ -240,13 +254,19 @@ namespace QuestVision.StreamUdp.Editor
 			localIpLabel?.Text(FormatLocalIpSummary());
 			Debug.Log(StreamUdpNetworkUtils.FormatLocalIPv4ListForLog());
 
-			ingest = new StreamUdpJpegIngest();
+			ingest = new StreamTcpJpegIngest();
+			ingest.LogEachTcpPacket = verboseLogToggle.value;
+			ingest.VerboseChunkLogs = verboseLogToggle.value;
+			
+			// Attempt to bind explicitly to 0.0.0.0 (IPAddress.Any)
 			if(!ingest.TryStart(lp, out string err))
 			{
 				SetStatus($"Cannot bind port {lp}: {err}", new Color(0.95f, 0.45f, 0.35f));
 				ingest = null;
 				return;
 			}
+
+			RefreshFirewallStatus();
 
 			discoveryHost = null;
 			if(discoveryToggle.value)
@@ -258,8 +278,7 @@ namespace QuestVision.StreamUdp.Editor
 					discoveryHost.Dispose();
 					discoveryHost = null;
 				}
-				else if(StreamUdpPreviewFirewall.IsSupported &&
-				        StreamUdpPreviewFirewall.QueryStatus(lp, dp).Status != StreamUdpPreviewFirewall.FirewallStatus.Configured)
+				else if(StreamUdpPreviewFirewall.IsSupported && !firewallIsConfigured)
 					Debug.LogWarning($"[UDP Preview] Configure firewall for inbound UDP {lp} and {dp} (Windows Firewall section).");
 			}
 
@@ -272,9 +291,8 @@ namespace QuestVision.StreamUdp.Editor
 			string disc = discoveryToggle.value
 				? $"discovery host :{dp} (broadcast + subnet + gateway + beacon reply)"
 				: "discovery off";
-			SetStatus($"Listening on UDP *:{lp}, {disc}", new Color(0.45f, 0.85f, 0.55f));
+			SetStatus($"Listening on WebSocket *:{lp}, {disc}", new Color(0.45f, 0.85f, 0.55f));
 			SyncUiListeningState();
-			RefreshFirewallStatus();
 		}
 
 		void StopListening()
@@ -298,13 +316,13 @@ namespace QuestVision.StreamUdp.Editor
 				previewTex = null;
 			}
 
-			if(previewImage)
+			if(previewImage != null)
 			{
 				previewImage.image = null;
 				previewImage.style.display = DisplayStyle.None;
 			}
 
-			if(previewPlaceholder)
+			if(previewPlaceholder != null)
 				previewPlaceholder.style.display = DisplayStyle.Flex;
 
 			SetStatus("Stopped", new Color(0.55f, 0.55f, 0.58f));
@@ -347,9 +365,13 @@ namespace QuestVision.StreamUdp.Editor
 				ingest.EvictStaleFrames();
 			}
 
-			RefreshStats();
+			// Throttle UI updates to ~10fps to avoid editor lag
+			if(Mathf.FloorToInt(now * 10) > Mathf.FloorToInt((now - dt) * 10))
+			{
+				RefreshStats();
+				UpdateListeningStatus();
+			}
 			waitHintAccum += dt;
-			UpdateListeningStatus();
 		}
 
 		void UpdateListeningStatus()
@@ -368,7 +390,7 @@ namespace QuestVision.StreamUdp.Editor
 
 			if(s.TotalUdpPackets > 0)
 			{
-				SetStatus("Receiving UDP — reassembly/decode pending", new Color(0.85f, 0.75f, 0.35f));
+				SetStatus("Receiving WebSocket — decode pending", new Color(0.85f, 0.75f, 0.35f));
 				waitHintAccum = 0f;
 				return;
 			}
@@ -381,10 +403,7 @@ namespace QuestVision.StreamUdp.Editor
 
 			if(waitHintAccum >= 5f)
 			{
-				int lpFw = listenPortField?.value ?? 9000;
-				int discFw = discoveryPortField?.value ?? 9001;
-				if(StreamUdpPreviewFirewall.IsSupported &&
-				   StreamUdpPreviewFirewall.QueryStatus(lpFw, discFw).Status != StreamUdpPreviewFirewall.FirewallStatus.Configured)
+				if(StreamUdpPreviewFirewall.IsSupported && !firewallIsConfigured)
 					hint += " — click Configure firewall (Windows section)";
 			}
 
@@ -404,7 +423,7 @@ namespace QuestVision.StreamUdp.Editor
 			ingest.NotifyDecodedFrame();
 			previewImage.image = previewTex;
 			previewImage.style.display = DisplayStyle.Flex;
-			if(previewPlaceholder)
+			if(previewPlaceholder != null)
 				previewPlaceholder.style.display = DisplayStyle.None;
 
 			if(sessionRootPath != null)
@@ -551,12 +570,17 @@ namespace QuestVision.StreamUdp.Editor
 			}
 
 			UdpReceiveDebugSnapshot s = ingest.GetSnapshot();
-			StreamUdpEditorUi.SetStatValue(pillUdp, s.TotalUdpPackets.ToString());
-			StreamUdpEditorUi.SetStatValue(pillBytes, s.TotalUdpBytes.ToString());
-			StreamUdpEditorUi.SetStatValue(pillInflight, s.InFlightReassemblyFrames.ToString());
-			StreamUdpEditorUi.SetStatValue(pillDecoded, s.TotalDecodedJpegFrames.ToString());
-			string last = string.IsNullOrEmpty(s.LastRemoteEndPoint) ? "—" : s.LastRemoteEndPoint;
-			StreamUdpEditorUi.SetStatValue(pillLast, last);
+			
+			// Only update if values changed to avoid UI layout overhead
+			if(s.TotalUdpPackets.ToString() != (pillUdp.Q<Label>("pill_val")?.text))
+			{
+				StreamUdpEditorUi.SetStatValue(pillUdp, s.TotalUdpPackets.ToString());
+				StreamUdpEditorUi.SetStatValue(pillBytes, s.TotalUdpBytes.ToString());
+				StreamUdpEditorUi.SetStatValue(pillInflight, s.InFlightReassemblyFrames.ToString());
+				StreamUdpEditorUi.SetStatValue(pillDecoded, s.TotalDecodedJpegFrames.ToString());
+				string last = string.IsNullOrEmpty(s.LastRemoteEndPoint) ? "—" : s.LastRemoteEndPoint;
+				StreamUdpEditorUi.SetStatValue(pillLast, last);
+			}
 		}
 
 		void SetStatus(string msg, Color color) =>
@@ -598,6 +622,7 @@ namespace QuestVision.StreamUdp.Editor
 			int lp = listenPortField?.value ?? 9000;
 			int dp = discoveryPortField?.value ?? 9001;
 			StreamUdpPreviewFirewall.StatusSnapshot status = StreamUdpPreviewFirewall.QueryStatus(lp, dp);
+			firewallIsConfigured = status.Status == StreamUdpPreviewFirewall.FirewallStatus.Configured;
 
 			firewallLabel.text = status.Status switch
 			{
@@ -647,10 +672,10 @@ namespace QuestVision.StreamUdp.Editor
 			public string unity_version;
 		}
 
-		[MenuItem("Tools/UDP Stream Preview")]
+		[MenuItem("Tools/WebSocket Stream Preview")]
 		public static void Open()
 		{
-			var w = GetWindow<UdpStreamPreviewWindow>("UDP Stream Preview");
+			var w = GetWindow<UdpStreamPreviewWindow>("WebSocket Stream Preview");
 			w.minSize = new Vector2(480, 620);
 		}
 	}

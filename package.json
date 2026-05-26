@@ -1,7 +1,12 @@
 {
+  "author": {
+    "name": "ltmx",
+    "email": "nicolasreinhard.pro@gmail.com",
+    "url": "https://linktr.ee/nicolasreinhard"
+  },
   "name": "com.ltmx.agnostic-image-stream-protocol",
   "displayName": "Agnostic Image Stream Protocol",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "unity": "2022.3",
   "description": "Chunked UDP camera stream protocol with JPEG payloads, discovery, and ingest.",
   "dependencies": {

@@ -58,6 +58,15 @@ namespace QuestVision.StreamUdp.Editor
 			element.style.paddingBottom = bottom;
 			return element;
 		}
+		
+		public static T Padding<T>(this T element, float padding) where T : VisualElement
+		{
+			element.style.paddingLeft   = padding;
+			element.style.paddingRight  = padding;
+			element.style.paddingTop    = padding;
+			element.style.paddingBottom = padding;
+			return element;
+		}
 
 		public static T Margin<T>(this T element, float left, float right, float top, float bottom) where T : VisualElement
 		{

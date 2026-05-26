@@ -9,35 +9,49 @@ namespace QuestVision.StreamUdp
 	/// PC-side discovery: announces RECEIVER_HERE on all paths and replies to SENDER_HERE on the same port.
 	public sealed class StreamUdpDiscoveryHost : IDisposable
 	{
-		private UdpClient _listener;
-		private Thread    _thread;
-		private volatile bool _running;
-		private float     _accumulator;
-		private bool      _disposed;
-		private int       _discoveryPort;
-		private bool      _logActivity;
+		UdpClient listener;
+		Thread thread;
+		volatile bool running;
+		float accumulator;
+		bool disposed;
+		int discoveryPort;
+		bool logActivity;
+
+		volatile int beaconRepliesSinceLog;
+		volatile int beaconRepliesTotal;
+		string lastBeaconReplyDetail;
+
+		string pendingAnnounceLog;
+		int loggedFirstAnnounce;
 
 		public bool TryStart(int discoveryPort, bool logActivity, out string errorMessage)
 		{
 			errorMessage = null;
-			_discoveryPort = discoveryPort;
-			_logActivity = logActivity;
+			this.discoveryPort = discoveryPort;
+			this.logActivity = logActivity;
 
 			try
 			{
-				_listener = new UdpClient(discoveryPort);
-				_listener.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+				listener = new UdpClient();
+				listener.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+				listener.Client.Bind(new IPEndPoint(IPAddress.Any, discoveryPort));
+				listener.Client.ReceiveTimeout = 500;
+
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN || UNITY_WSA
+				const int SIO_UDP_CONNRESET = -1744830452;
+				try { listener.Client.IOControl(SIO_UDP_CONNRESET, new byte[] { 0, 0, 0, 0 }, null); } catch { }
+#endif
 			}
 			catch(Exception ex)
 			{
 				errorMessage = ex.Message;
-				_listener = null;
+				listener = null;
 				return false;
 			}
 
-			_running = true;
-			_thread = new Thread(ListenLoop) { IsBackground = true, Name = "UDP-Discovery-Host" };
-			_thread.Start();
+			running = true;
+			thread = new Thread(ListenLoop) { IsBackground = true, Name = "UDP-Discovery-Host" };
+			thread.Start();
 
 			Debug.Log($"[Receiver] Discovery host on *:{discoveryPort} — announces {StreamUdpDiscovery.ReceiverPrefix} " +
 			          $"(broadcast + subnet + gateway unicast) and replies to {StreamUdpDiscovery.SenderBeacon}.");
@@ -46,50 +60,83 @@ namespace QuestVision.StreamUdp
 
 		public void Dispose()
 		{
-			if(_disposed)
+			if(disposed)
 				return;
-			_disposed = true;
-			_running = false;
+			disposed = true;
+			running = false;
 			try
 			{
-				_listener?.Close();
+				listener?.Close();
 			}
 			catch
 			{
 				/* ignored */
 			}
 
-			_listener = null;
-			_thread?.Join(500);
-			_thread = null;
+			listener = null;
+			thread?.Join(500);
+			thread = null;
 		}
 
 		public void Tick(float deltaTime, float intervalSeconds)
 		{
-			if(_disposed)
+			if(disposed)
 				return;
 
-			_accumulator += deltaTime;
-			if(_accumulator < intervalSeconds)
-				return;
-			_accumulator = 0f;
-
-			StreamUdpDiscoveryTransport.SendStats stats =
-				StreamUdpDiscoveryTransport.AnnounceReceiverEverywhere(_discoveryPort);
-
-			if(_logActivity)
-				Debug.Log($"[Receiver] Discovery announce → :{_discoveryPort}  total={stats.Total}  " +
-				          $"(global={stats.GlobalBroadcast} subnet={stats.SubnetBroadcast} if={stats.InterfaceBroadcast} gateway={stats.GatewayUnicast})");
+			FlushBeaconReplyLog();
+			FlushAnnounceLog();
 		}
 
-		private void ListenLoop()
+		void FlushAnnounceLog()
+		{
+			if(!logActivity)
+				return;
+
+			string msg = Interlocked.Exchange(ref pendingAnnounceLog, null);
+			if(msg != null)
+				Debug.Log(msg);
+		}
+
+		void FlushBeaconReplyLog()
+		{
+			if(!logActivity)
+				return;
+
+			int count = Interlocked.Exchange(ref beaconRepliesSinceLog, 0);
+			if(count <= 0)
+				return;
+
+			string detail = lastBeaconReplyDetail ?? "—";
+			Debug.Log(count == 1
+				? $"[Receiver] Discovery host: unicast reply {detail}."
+				: $"[Receiver] Discovery host: unicast reply ×{count} (last {detail}).");
+		}
+
+		void ListenLoop()
 		{
 			IPEndPoint any = new(IPAddress.Any, 0);
-			while(_running)
+			int lastAnnounce = Environment.TickCount - 2000;
+
+			while(running)
 			{
+				int now = Environment.TickCount;
+				if(now - lastAnnounce >= 2000 || now < lastAnnounce)
+				{
+					lastAnnounce = now;
+					StreamUdpDiscoveryTransport.SendStats stats =
+						StreamUdpDiscoveryTransport.AnnounceReceiverEverywhere(discoveryPort);
+
+					if(logActivity && Interlocked.CompareExchange(ref loggedFirstAnnounce, 1, 0) == 0)
+					{
+						Interlocked.Exchange(ref pendingAnnounceLog, 
+							$"[Receiver] Discovery announce → :{discoveryPort}  total={stats.Total}  " +
+							$"(global={stats.GlobalBroadcast} subnet={stats.SubnetBroadcast} if={stats.InterfaceBroadcast} gateway={stats.GatewayUnicast})");
+					}
+				}
+
 				try
 				{
-					byte[] data = _listener.Receive(ref any);
+					byte[] data = listener.Receive(ref any);
 					if(!StreamUdpDiscovery.IsSenderBeacon(data))
 						continue;
 
@@ -98,18 +145,32 @@ namespace QuestVision.StreamUdp
 						continue;
 
 					byte[] payload = StreamUdpDiscovery.BuildReceiverPayload(replyFrom.ToString());
-					if(!StreamUdpDiscoveryTransport.TrySendUnicast(replyFrom, payload, any.Address, _discoveryPort))
+					bool sent = StreamUdpDiscoveryTransport.TrySendUnicast(replyFrom, payload, any.Address, any.Port);
+					if(!sent && any.Port != discoveryPort)
+						sent = StreamUdpDiscoveryTransport.TrySendUnicast(replyFrom, payload, any.Address, discoveryPort);
+
+					if(!sent)
 						continue;
 
-					if(_logActivity)
-						Debug.Log($"[Receiver] Discovery host: unicast reply {replyFrom} → {any.Address}:{_discoveryPort} (beacon from {any}).");
+					int total = Interlocked.Increment(ref beaconRepliesTotal);
+					if(logActivity)
+					{
+						Interlocked.Increment(ref beaconRepliesSinceLog);
+						lastBeaconReplyDetail = $"{replyFrom} → {any.Address}:{any.Port} (beacon from {any})";
+						if(total == 5)
+							Debug.LogWarning("[Receiver] Discovery replies sent but no WebSocket yet — ensure preview is listening and firewall allows inbound TCP on the stream port.");
+					}
 				}
 				catch(SocketException ex)
 				{
-					if(!_running)
+					if(!running)
 						break;
 					if(ex.SocketErrorCode is SocketError.Interrupted or SocketError.OperationAborted)
 						break;
+					if(ex.SocketErrorCode is SocketError.TimedOut or SocketError.WouldBlock or SocketError.ConnectionReset)
+						continue;
+					
+					Thread.Sleep(10);
 				}
 				catch(ObjectDisposedException)
 				{
@@ -117,7 +178,7 @@ namespace QuestVision.StreamUdp
 				}
 				catch(Exception ex)
 				{
-					if(_running)
+					if(running)
 						Debug.LogWarning($"[Receiver] Discovery host error: {ex.Message}");
 				}
 			}

@@ -48,9 +48,16 @@ namespace QuestVision.StreamUdp
 			_listenPort = listenPort;
 			try
 			{
-				_udp = new UdpClient(listenPort);
+				_udp = new UdpClient();
 				_udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+				_udp.Client.Bind(new IPEndPoint(IPAddress.Any, listenPort));
 				_udp.Client.ReceiveBufferSize = ReceiveBufferBytes;
+				_udp.Client.ReceiveTimeout = 1000;
+
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN || UNITY_WSA
+				const int SIO_UDP_CONNRESET = -1744830452;
+				try { _udp.Client.IOControl(SIO_UDP_CONNRESET, new byte[] { 0, 0, 0, 0 }, null); } catch { }
+#endif
 			}
 			catch(Exception ex)
 			{
@@ -271,6 +278,16 @@ namespace QuestVision.StreamUdp
 				}
 				catch(SocketException ex)
 				{
+					if(!_running)
+						break;
+						
+					if(ex.SocketErrorCode is SocketError.TimedOut or SocketError.WouldBlock or SocketError.ConnectionReset)
+					{
+						if(LogEachUdpPacket)
+							Debug.Log($"[Receiver] Tick: 0 packets received in the last second... still waiting for incoming stream on port {_listenPort}.");
+						continue;
+					}
+					
 					Debug.Log($"[Receiver] SocketException — code: {ex.SocketErrorCode}, message: {ex.Message}. Exiting receive loop.");
 					break;
 				}

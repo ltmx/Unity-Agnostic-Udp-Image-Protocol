@@ -45,17 +45,17 @@ namespace QuestVision.StreamUdp.Editor
 				return new StatusSnapshot(FirewallStatus.Unknown, 0, error ?? "Could not query firewall.");
 
 			output = output?.Trim() ?? string.Empty;
-			if(!int.TryParse(output, out int count) || count <= 0)
+			if(!int.TryParse(output, out int count) || count < 2)
 				return new StatusSnapshot(
 					FirewallStatus.NotConfigured,
-					0,
-					$"No inbound rule for UDP {FormatPortRange(listenPort, discoveryPort)}.");
+					count,
+					$"Firewall rules missing for TCP/UDP {FormatPortRange(listenPort, discoveryPort)}.");
 
-			if(count == 1)
+			if(count == 2)
 				return new StatusSnapshot(
 					FirewallStatus.Configured,
-					1,
-					$"Inbound UDP {FormatPortRange(listenPort, discoveryPort)} allowed.");
+					2,
+					$"Inbound TCP/UDP {FormatPortRange(listenPort, discoveryPort)} allowed.");
 
 			return new StatusSnapshot(
 				FirewallStatus.Duplicates,
@@ -86,8 +86,8 @@ namespace QuestVision.StreamUdp.Editor
 			}
 
 			message = status.Status == FirewallStatus.Duplicates
-				? $"Requested admin approval to remove {status.RuleCount} duplicate rule(s) and create one inbound UDP {FormatPortRange(listenPort, discoveryPort)} rule. Accept UAC, then click Refresh."
-				: $"Requested admin approval for inbound UDP {FormatPortRange(listenPort, discoveryPort)} (stream + discovery). Accept UAC, then click Refresh.";
+				? $"Requested admin approval to remove {status.RuleCount} duplicate rule(s) and recreate TCP {listenPort} + UDP {FormatPortRange(listenPort, discoveryPort)} rules. Accept UAC, then click Refresh."
+				: $"Requested admin approval for inbound TCP {listenPort} + UDP {FormatPortRange(listenPort, discoveryPort)}. Accept UAC, then click Refresh.";
 			return true;
 		}
 
@@ -109,6 +109,7 @@ namespace QuestVision.StreamUdp.Editor
 			return $@"
 Get-NetFirewallRule -DisplayName '{RuleDisplayName}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 New-NetFirewallRule -DisplayName '{RuleDisplayName}' -Direction Inbound -Protocol UDP -LocalPort {portArg} -Action Allow -Profile Any -Description 'QuestVision UDP stream preview (stream + discovery)'
+New-NetFirewallRule -DisplayName '{RuleDisplayName}' -Direction Inbound -Protocol TCP -LocalPort {listenPort} -Action Allow -Profile Any -Description 'QuestVision TCP stream preview'
 ";
 		}
 
@@ -158,13 +159,7 @@ New-NetFirewallRule -DisplayName '{RuleDisplayName}' -Direction Inbound -Protoco
 					Verb = "runas",
 					WindowStyle = ProcessWindowStyle.Hidden
 				};
-				using Process process = Process.Start(psi);
-				if(!process)
-				{
-					error = "Could not start elevated PowerShell (UAC cancelled?).";
-					return false;
-				}
-
+				Process.Start(psi);
 				return true;
 			}
 			catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode == 1223)

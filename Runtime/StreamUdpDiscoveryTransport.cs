@@ -31,16 +31,91 @@ namespace QuestVision.StreamUdp
 		public static SendStats AnnounceReceiverEverywhere(int discoveryPort)
 		{
 			var total = new SendStats();
-			total.Add(SendPayloadAllPaths(StreamUdpDiscovery.BuildReceiverPayload(null), discoveryPort));
-
+			
+			// To avoid Windows Strong Host Model dropping packets that cross interfaces,
+			// we must explicitly broadcast each interface's IP only out of that specific interface.
 			foreach(LocalIPv4Info info in StreamUdpNetworkUtils.GetActiveIPv4Addresses())
-				total.Add(SendPayloadAllPaths(StreamUdpDiscovery.BuildReceiverPayload(info.Address.ToString()), discoveryPort));
+			{
+				byte[] payload = StreamUdpDiscovery.BuildReceiverPayload(info.Address.ToString());
+
+				if(info.SubnetBroadcast != null &&
+				   TrySendFromInterface(info.Address, payload, info.SubnetBroadcast, discoveryPort))
+				{
+					total.SubnetBroadcast++;
+					total.Total++;
+				}
+
+				if(TrySendFromInterface(info.Address, payload, IPAddress.Broadcast, discoveryPort))
+				{
+					total.InterfaceBroadcast++;
+					total.Total++;
+				}
+			}
+
+			// We also do a generic unbound broadcast as a fallback, but we do NOT include an IP,
+			// so the phone will use the packet's source IP.
+			if(TrySendUnbound(StreamUdpDiscovery.BuildReceiverPayload(null), IPAddress.Broadcast, discoveryPort))
+			{
+				total.GlobalBroadcast++;
+				total.Total++;
+			}
 
 			return total;
 		}
 
 		public static SendStats BeaconSenderEverywhere(int discoveryPort) =>
 			SendPayloadAllPaths(StreamUdpDiscovery.BuildSenderBeaconPayload(), discoveryPort);
+
+		public static SendStats SendPayloadFromBoundClient(UdpClient client, byte[] payload, int destinationPort)
+		{
+			if(client == null)
+				return SendPayloadAllPaths(payload, destinationPort);
+
+			var stats = new SendStats();
+			if(payload == null || payload.Length == 0 || destinationPort <= 0)
+				return stats;
+
+			var localEndPoint = client.Client.LocalEndPoint as IPEndPoint;
+			IPAddress localIp = localEndPoint?.Address;
+
+			if(TrySendFromClient(client, payload, IPAddress.Broadcast, destinationPort))
+			{
+				stats.GlobalBroadcast++;
+				stats.Total++;
+			}
+
+			List<LocalIPv4Info> locals = StreamUdpNetworkUtils.GetActiveIPv4Addresses();
+			foreach(LocalIPv4Info info in locals)
+			{
+				if(localIp != null && !localIp.Equals(IPAddress.Any) && !localIp.Equals(IPAddress.IPv6Any) &&
+				   !info.Address.Equals(localIp))
+					continue;
+
+				if(TrySendFromClient(client, payload, IPAddress.Broadcast, destinationPort))
+				{
+					stats.InterfaceBroadcast++;
+					stats.Total++;
+				}
+
+				if(info.SubnetBroadcast != null &&
+				   TrySendFromClient(client, payload, info.SubnetBroadcast, destinationPort))
+				{
+					stats.SubnetBroadcast++;
+					stats.Total++;
+				}
+			}
+
+			foreach(IPAddress gateway in GetDefaultGateways())
+			{
+				if(TrySendFromClient(client, payload, gateway, destinationPort))
+				{
+					stats.GatewayUnicast++;
+					stats.Total++;
+				}
+			}
+
+			return stats;
+		}
 
 		public static SendStats SendPayloadAllPaths(byte[] payload, int destinationPort)
 		{
@@ -124,7 +199,7 @@ namespace QuestVision.StreamUdp
 		{
 			try
 			{
-				using var client = new UdpClient();
+				using var client = new UdpClient(AddressFamily.InterNetwork);
 				client.EnableBroadcast = true;
 				client.Send(payload, payload.Length, new IPEndPoint(destination, port));
 				return true;
@@ -141,6 +216,18 @@ namespace QuestVision.StreamUdp
 			{
 				using var client = new UdpClient(new IPEndPoint(localIp, 0));
 				client.EnableBroadcast = true;
+				return TrySendFromClient(client, payload, destination, port);
+			}
+			catch(SocketException)
+			{
+				return false;
+			}
+		}
+
+		static bool TrySendFromClient(UdpClient client, byte[] payload, IPAddress destination, int port)
+		{
+			try
+			{
 				client.Send(payload, payload.Length, new IPEndPoint(destination, port));
 				return true;
 			}
