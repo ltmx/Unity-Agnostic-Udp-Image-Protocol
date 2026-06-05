@@ -7,13 +7,9 @@ using UnityEngine;
 
 namespace QuestVision.StreamUdp
 {
-	/// <summary>
 	/// Uses UDP for discovery, but a continuous TCP socket for the JPEG payload stream.
-	/// </summary>
 	public sealed class StreamTcpSenderCore : IDisposable
 	{
-		public const string DiscoveryMessage = "RECEIVER_HERE";
-
 		public int    StreamPort    { get; set; } = 9000; // Used for TCP now
 		public int    DiscoveryPort { get; set; } = 9001; // Used for UDP discovery
 		public string ReceiverIP    { get; set; }
@@ -56,7 +52,6 @@ namespace QuestVision.StreamUdp
 			}
 		}
 
-		public event Action<string, int> OnEndpointDiscovered;
 
 		public bool TryGetEndpoint(out string address, out int port)
 		{
@@ -99,7 +94,7 @@ namespace QuestVision.StreamUdp
 					_endpoint = new IPEndPoint(ip, StreamPort);
 			}
 
-			if(_sendThread != null && _sendThread.IsAlive)
+			if(_sendThread is {IsAlive: true})
 				return;
 
 			_running = true;
@@ -200,7 +195,7 @@ namespace QuestVision.StreamUdp
 			try
 			{
 				Socket socket = _tcp.Client;
-				return socket != null && socket.Connected;
+				return socket is {Connected: true};
 			}
 			catch
 			{
@@ -326,14 +321,6 @@ namespace QuestVision.StreamUdp
 				{
 					string alt = alternate != null ? $", fallback {alternate.Address}" : string.Empty;
 					Debug.Log($"[Sender] Discovery: TCP target {connectIp}:{StreamPort}{alt}.");
-				}
-				try
-				{
-					OnEndpointDiscovered?.Invoke(connectIp.ToString(), StreamPort);
-				}
-				catch(Exception ex)
-				{
-					Debug.LogWarning($"[Sender] OnEndpointDiscovered handler error: {ex.Message}");
 				}
 			}
 		}

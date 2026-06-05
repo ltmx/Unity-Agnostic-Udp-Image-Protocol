@@ -18,12 +18,7 @@ namespace QuestVision.StreamUdp
 		/// V1 (12) + ushort ver + ushort reserved + 3 pos + 4 rot + fx fy cx cy.
 		public const int HeaderV2Size = 60;
 
-		const int OffsetFrameId         = 0;
-		const int OffsetChunkIndex      = 4;
-		const int OffsetTotalChunks     = 6;
-		const int OffsetTotalBytes      = 8;
 		const int OffsetProtocolVersion = 12;
-		const int OffsetReserved        = 14;
 		const int OffsetPosX            = 16;
 		const int OffsetQx              = 28;
 		const int OffsetFx              = 44;
@@ -35,26 +30,6 @@ namespace QuestVision.StreamUdp
 				return HeaderV1Size;
 			var ver = BC.ToUInt16(packet, OffsetProtocolVersion);
 			return ver == ProtocolVersionV2 ? HeaderV2Size : HeaderV1Size;
-		}
-
-		public static void WriteHeaderV2(byte[] packet, uint frameId, ushort chunkIndex, ushort totalChunks, int totalPayloadBytes, in StreamFrameMetadata meta)
-		{
-			packet.Write(OffsetFrameId, frameId).Write(OffsetChunkIndex, chunkIndex)
-			.Write(OffsetTotalChunks, totalChunks)
-			.Write(OffsetTotalBytes, totalPayloadBytes)
-			.Write(OffsetProtocolVersion, ProtocolVersionV2)
-			.Write(OffsetReserved, (ushort)0)
-			.Write(OffsetPosX, meta.px)
-			.Write(OffsetPosX + 4, meta.py)
-			.Write(OffsetPosX + 8, meta.pz)
-			.Write(OffsetQx, meta.qx)
-			.Write(OffsetQx + 4, meta.qy)
-			.Write(OffsetQx + 8, meta.qz)
-			.Write(OffsetQx + 12, meta.qw)
-			.Write(OffsetFx, meta.fx)
-			.Write(OffsetFx + 4, meta.fy)
-			.Write(OffsetFx + 8, meta.cx)
-			.Write(OffsetFx + 12, meta.cy);
 		}
 
 		public static StreamFrameMetadata ReadMetadataV2(byte[] data)
@@ -104,7 +79,7 @@ namespace QuestVision.StreamUdp
 					return null;
 
 				byte[] maskBytes = null;
-#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN || (UNITY_STANDALONE && !UNITY_EDITOR_OSX && !UNITY_EDITOR_LINUX)
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN || UNITY_STANDALONE && !UNITY_EDITOR_OSX && !UNITY_EDITOR_LINUX
 				try
 				{
 					if (ua.IPv4Mask != null)
@@ -117,7 +92,7 @@ namespace QuestVision.StreamUdp
 					int prefix = ua.PrefixLength;
 					if (prefix is <= 0 or > 32)
 						return null;
-					uint mask = prefix == 0 ? 0u : uint.MaxValue << (32 - prefix);
+					uint mask = prefix == 0 ? 0u : uint.MaxValue << 32 - prefix;
 					maskBytes = new byte[4];
 					maskBytes[0] = (byte)(mask >> 24);
 					maskBytes[1] = (byte)(mask >> 16);
@@ -141,8 +116,18 @@ namespace QuestVision.StreamUdp
 	public struct StreamFrameMetadata
 	{
 		public ushort protocol_version;
+		///  Camera Transform Positions
 		public float  px, py, pz;
+		///  Camera Transform Rotations
 		public float  qx, qy, qz, qw;
-		public float  fx, fy, cx, cy;
+		/// Camera Focal Lengths in Pixels
+		/// focal_length = sensor_half_size / tan(fov/2)
+		/// For a 1920×1080 camera with 60° vertical FOV:
+		/// fy = 540 / tan(30°) = 540 / 0.577 ≈ 935 px
+		/// fx = 960 / tan(~90.4°/2) ≈ 935 px  (wider FOV, wider image — roughly same)
+		public float fx, fy;
+		
+		// Principal Point coords, the point where the camera's optical axis pierces the image plane.
+		public float cx, cy;
 	}
 }

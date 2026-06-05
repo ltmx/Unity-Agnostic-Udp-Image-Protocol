@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -101,8 +102,6 @@ namespace QuestVision.StreamUdp
 			};
 		}
 
-		public bool HasReceivedAnyTcpPacket() => Volatile.Read(ref _lifetimeTcpConnections) > 0;
-
 		void AcceptLoop()
 		{
 			Debug.Log($"[Receiver] WebSocket AcceptLoop started on port {_listenPort}.");
@@ -141,7 +140,7 @@ namespace QuestVision.StreamUdp
 
 		void ReceiveLoop(object clientObj)
 		{
-			TcpClient client = (TcpClient)clientObj;
+			var client = (TcpClient)clientObj;
 			NetworkStream stream = client.GetStream();
 			string remoteEp = client.Client.RemoteEndPoint?.ToString() ?? "Unknown";
 
@@ -235,7 +234,7 @@ namespace QuestVision.StreamUdp
 				if(headerEnd < 0)
 					continue;
 
-				string headers = soFar.Substring(0, headerEnd);
+				string headers = soFar[..headerEnd];
 				if(!headers.StartsWith("GET ", StringComparison.OrdinalIgnoreCase))
 				{
 					error = "Expected HTTP GET upgrade request.";
@@ -261,78 +260,84 @@ namespace QuestVision.StreamUdp
 
 		static string ExtractHeaderValue(string headers, string headerName)
 		{
-			foreach(string line in headers.Split('\n'))
-			{
-				string trimmed = line.Trim('\r');
-				int colon = trimmed.IndexOf(':');
-				if(colon <= 0) continue;
-				string name = trimmed.Substring(0, colon).Trim();
-				if(!name.Equals(headerName, StringComparison.OrdinalIgnoreCase)) continue;
-				return trimmed.Substring(colon + 1).Trim();
-			}
-
-			return null;
+			return (headers.Split('\n')
+				.Select(line => line.Trim('\r'))
+				.Select(trimmed => new {trimmed, colon = trimmed.IndexOf(':')})
+				.Where(t => t.colon > 0)
+				.Select(t => new {t, name = t.trimmed[..t.colon].Trim()})
+				.Where(t => t.name.Equals(headerName, StringComparison.OrdinalIgnoreCase))
+				.Select(t => t.t.trimmed[(t.t.colon + 1)..].Trim())).FirstOrDefault();
 		}
 
 		static bool TryReadWebSocketBinaryFrame(NetworkStream stream, out byte[] payload)
 		{
-			payload = null;
-			byte[] header = new byte[2];
-			if(!ReadExact(stream, header, 0, 2))
-				return false;
-
-			byte opcode = (byte)(header[0] & 0x0F);
-			bool masked = (header[1] & 0x80) != 0;
-			int payloadLen = header[1] & 0x7F;
-
-			if(payloadLen == 126)
+			while(true)
 			{
-				byte[] ext = new byte[2];
-				if(!ReadExact(stream, ext, 0, 2)) return false;
-				payloadLen = (ext[0] << 8) | ext[1];
-			}
-			else if(payloadLen == 127)
-			{
-				byte[] ext = new byte[8];
-				if(!ReadExact(stream, ext, 0, 8)) return false;
-				// Only support 32-bit lengths (Unity JPEG frames)
-				if(ext[0] != 0 || ext[1] != 0 || ext[2] != 0 || ext[3] != 0)
-				{
-					Debug.LogWarning("[Receiver] WS frame length exceeds 32-bit limit.");
+				payload = null;
+				byte[] header = new byte[2];
+				if (!ReadExact(stream, header, 0, 2))
 					return false;
+
+				byte opcode = (byte)(header[0] & 0x0F);
+				bool masked = (header[1] & 0x80) != 0;
+				int payloadLen = header[1] & 0x7F;
+
+				if (payloadLen == 126)
+				{
+					byte[] ext = new byte[2];
+					if (!ReadExact(stream, ext, 0, 2))
+						return false;
+					payloadLen = ext[0] << 8 | ext[1];
+				}
+				else if (payloadLen == 127)
+				{
+					byte[] ext = new byte[8];
+					if (!ReadExact(stream, ext, 0, 8))
+						return false;
+					// Only support 32-bit lengths (Unity JPEG frames)
+					if (ext[0] != 0 || ext[1] != 0 || ext[2] != 0 || ext[3] != 0)
+					{
+						Debug.LogWarning("[Receiver] WS frame length exceeds 32-bit limit.");
+						return false;
+					}
+
+					payloadLen = ext[4] << 24 | ext[5] << 16 | ext[6] << 8 | ext[7];
 				}
 
-				payloadLen = (ext[4] << 24) | (ext[5] << 16) | (ext[6] << 8) | ext[7];
+				if (opcode == 0x8) // Close
+					return false;
+
+				if (opcode != 0x2 && opcode != 0x0) // Binary or continuation
+				{
+					// Skip non-binary control/text frames
+					byte[] maskKey = masked ? new byte[4] : null;
+					if (masked && !ReadExact(stream, maskKey, 0, 4))
+						return false;
+					byte[] skip = new byte[payloadLen];
+					if (!ReadExact(stream, skip, 0, payloadLen))
+						return false;
+					if (masked)
+						StreamWebSocketProtocol.Unmask(skip, 0, payloadLen, maskKey);
+					continue;
+				}
+
+				byte[] mask = null;
+				if (masked)
+				{
+					mask = new byte[4];
+					if (!ReadExact(stream, mask, 0, 4))
+						return false;
+				}
+
+				payload = new byte[payloadLen];
+				if (!ReadExact(stream, payload, 0, payloadLen))
+					return false;
+
+				if (masked)
+					StreamWebSocketProtocol.Unmask(payload, 0, payloadLen, mask);
+
+				return true;
 			}
-
-			if(opcode == 0x8) // Close
-				return false;
-
-			if(opcode != 0x2 && opcode != 0x0) // Binary or continuation
-			{
-				// Skip non-binary control/text frames
-				byte[] maskKey = masked ? new byte[4] : null;
-				if(masked && !ReadExact(stream, maskKey, 0, 4)) return false;
-				byte[] skip = new byte[payloadLen];
-				if(!ReadExact(stream, skip, 0, payloadLen)) return false;
-				if(masked) StreamWebSocketProtocol.Unmask(skip, 0, payloadLen, maskKey);
-				return TryReadWebSocketBinaryFrame(stream, out payload);
-			}
-
-			byte[] mask = null;
-			if(masked)
-			{
-				mask = new byte[4];
-				if(!ReadExact(stream, mask, 0, 4)) return false;
-			}
-
-			payload = new byte[payloadLen];
-			if(!ReadExact(stream, payload, 0, payloadLen)) return false;
-
-			if(masked)
-				StreamWebSocketProtocol.Unmask(payload, 0, payloadLen, mask);
-
-			return true;
 		}
 
 		static bool ReadExact(NetworkStream stream, byte[] buffer, int offset, int size)

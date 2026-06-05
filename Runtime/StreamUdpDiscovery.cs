@@ -8,13 +8,13 @@ namespace QuestVision.StreamUdp
 	{
 		public const string ReceiverPrefix = "RECEIVER_HERE";
 		public const string SenderBeacon   = "SENDER_HERE";
-		public const char   Separator      = '|';
+		const        char   Separator      = '|';
 
 		public static byte[] BuildReceiverPayload(string receiverIPv4)
 		{
-			if(string.IsNullOrWhiteSpace(receiverIPv4))
-				return Encoding.UTF8.GetBytes(ReceiverPrefix);
-			return Encoding.UTF8.GetBytes($"{ReceiverPrefix}{Separator}{receiverIPv4.Trim()}");
+			return Encoding.UTF8.GetBytes(string.IsNullOrWhiteSpace(receiverIPv4) 
+				? ReceiverPrefix 
+				: $"{ReceiverPrefix}{Separator}{receiverIPv4.Trim()}");
 		}
 
 		public static byte[] BuildSenderBeaconPayload() => Encoding.UTF8.GetBytes(SenderBeacon);
@@ -36,7 +36,7 @@ namespace QuestVision.StreamUdp
 			int sep = msg.IndexOf(Separator);
 			if(sep >= 0 && msg.StartsWith(ReceiverPrefix))
 			{
-				string ipText = msg.Substring(sep + 1);
+				string ipText = msg[(sep + 1)..];
 				if(IPAddress.TryParse(ipText, out IPAddress embedded))
 				{
 					receiver = embedded;

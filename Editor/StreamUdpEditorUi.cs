@@ -30,7 +30,7 @@ namespace QuestVision.StreamUdp.Editor
 
 		public static void SetStatValue(VisualElement pill, string value)
 		{
-			Label val = pill.Q<Label>("pill_val");
+			var val = pill.Q<Label>("pill_val");
 			if(val != null)
 				val.text = value;
 		}

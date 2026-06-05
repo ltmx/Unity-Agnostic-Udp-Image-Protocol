@@ -17,15 +17,6 @@ namespace QuestVision.StreamUdp
 			public int InterfaceBroadcast;
 			public int GatewayUnicast;
 			public int Total;
-
-			public void Add(SendStats other)
-			{
-				GlobalBroadcast += other.GlobalBroadcast;
-				SubnetBroadcast += other.SubnetBroadcast;
-				InterfaceBroadcast += other.InterfaceBroadcast;
-				GatewayUnicast += other.GatewayUnicast;
-				Total += other.Total;
-			}
 		}
 
 		public static SendStats AnnounceReceiverEverywhere(int discoveryPort)
@@ -38,8 +29,7 @@ namespace QuestVision.StreamUdp
 			{
 				byte[] payload = StreamUdpDiscovery.BuildReceiverPayload(info.Address.ToString());
 
-				if(info.SubnetBroadcast != null &&
-				   TrySendFromInterface(info.Address, payload, info.SubnetBroadcast, discoveryPort))
+				if(info.SubnetBroadcast != null && TrySendFromInterface(info.Address, payload, info.SubnetBroadcast, discoveryPort))
 				{
 					total.SubnetBroadcast++;
 					total.Total++;
@@ -97,8 +87,7 @@ namespace QuestVision.StreamUdp
 					stats.Total++;
 				}
 
-				if(info.SubnetBroadcast != null &&
-				   TrySendFromClient(client, payload, info.SubnetBroadcast, destinationPort))
+				if(info.SubnetBroadcast != null && TrySendFromClient(client, payload, info.SubnetBroadcast, destinationPort))
 				{
 					stats.SubnetBroadcast++;
 					stats.Total++;
@@ -138,8 +127,7 @@ namespace QuestVision.StreamUdp
 					stats.Total++;
 				}
 
-				if(info.SubnetBroadcast != null &&
-				   TrySendFromInterface(info.Address, payload, info.SubnetBroadcast, destinationPort))
+				if(info.SubnetBroadcast != null && TrySendFromInterface(info.Address, payload, info.SubnetBroadcast, destinationPort))
 				{
 					stats.SubnetBroadcast++;
 					stats.Total++;
@@ -267,7 +255,7 @@ namespace QuestVision.StreamUdp
 					int prefix = ua.PrefixLength;
 					if(prefix is <= 0 or > 32)
 						return false;
-					uint m = prefix == 0 ? 0u : uint.MaxValue << (32 - prefix);
+					uint m = prefix == 0 ? 0u : uint.MaxValue << 32 - prefix;
 					mask = new byte[] { (byte)(m >> 24), (byte)(m >> 16), (byte)(m >> 8), (byte)m };
 				}
 

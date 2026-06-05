@@ -11,7 +11,6 @@ namespace QuestVision.StreamUdp
 		[SerializeField] int listenPort    = 9000;
 		[SerializeField] int discoveryPort = 9001;
 
-		const string DiscoveryMessage  = "RECEIVER_HERE";
 		const float  BroadcastInterval = 1f;
 
 		public RawImage      outputRawImage;
@@ -116,12 +115,13 @@ namespace QuestVision.StreamUdp
 			if(!recordToDisk)
 				_recordingStartFailed = false;
 
-			if(recordToDisk && _sessionRootPath == null && !_recordingStartFailed)
-				StartRecordingSession();
-			else if(!recordToDisk && _sessionRootPath != null)
-				StopRecordingSession();
+			switch(recordToDisk)
+			{
+				case true when _sessionRootPath == null && !_recordingStartFailed: StartRecordingSession(); break;
+				case false when _sessionRootPath != null: StopRecordingSession(); break;
+			}
 
-			_discoveryHost?.Tick(Time.deltaTime, BroadcastInterval);
+			_discoveryHost?.Tick();
 
 			if(_ingest.TryDequeue(out CompletedJpegFrame pending))
 				DecodeAndDisplay(pending);
@@ -150,9 +150,9 @@ namespace QuestVision.StreamUdp
 			       "  decoded(lifetime): " + s.TotalDecodedJpegFrames + "  last: " + s.LastRemoteEndPoint + " @ " + s.LastPacketTimeUtc;
 		}
 
-		public UdpReceiveDebugSnapshot GetReceiveDebugSnapshot() => _ingest != null ? _ingest.GetSnapshot() : default;
+		// public UdpReceiveDebugSnapshot GetReceiveDebugSnapshot() => _ingest?.GetSnapshot() ?? default;
 
-		public void LogReceiveDiagnostics()
+		void LogReceiveDiagnostics()
 		{
 			if(_ingest == null)
 				return;
@@ -291,16 +291,16 @@ namespace QuestVision.StreamUdp
 				Debug.LogWarning($"[Receiver] Failed to append poses.jsonl: {ex.Message}");
 			}
 
-			if(!writePerFrameJsonSidecar)
-				return;
-
-			try
+			if (writePerFrameJsonSidecar)
 			{
-				File.WriteAllText(Path.Combine(_imagesDir, stem + ".json"), JsonUtility.ToJson(record, true));
-			}
-			catch(Exception ex)
-			{
-				Debug.LogWarning($"[Receiver] Failed to write sidecar JSON: {ex.Message}");
+				try
+				{
+					File.WriteAllText(Path.Combine(_imagesDir, stem + ".json"), JsonUtility.ToJson(record, true));
+				}
+				catch(Exception ex)
+				{
+					Debug.LogWarning($"[Receiver] Failed to write sidecar JSON: {ex.Message}");
+				}
 			}
 		}
 

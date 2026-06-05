@@ -56,8 +56,7 @@ namespace QuestVision.StreamUdp.Editor
 		float waitHintAccum;
 		bool firewallIsConfigured;
 
-		void OnEnable() =>
-			lastEditorTime = (float)EditorApplication.timeSinceStartup;
+		void OnEnable() => lastEditorTime = (float)EditorApplication.timeSinceStartup;
 
 		void CreateGUI()
 		{
@@ -345,7 +344,7 @@ namespace QuestVision.StreamUdp.Editor
 			lastEditorTime = now;
 
 			if(discoveryToggle.value && discoveryHost != null)
-				discoveryHost.Tick(dt, 1f);
+				discoveryHost.Tick();
 
 			CompletedJpegFrame last = default;
 			bool got = false;

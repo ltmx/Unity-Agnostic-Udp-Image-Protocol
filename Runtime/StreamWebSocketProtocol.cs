@@ -70,7 +70,7 @@ namespace QuestVision.StreamUdp
 
 			// Generate random mask key
 			byte[] maskKey = new byte[4];
-			new System.Random().NextBytes(maskKey);
+			new Random().NextBytes(maskKey);
 			Buffer.BlockCopy(maskKey, 0, frame, headerOffset, 4);
 			headerOffset += 4;
 

@@ -78,7 +78,7 @@ namespace QuestVision.StreamUdp
 			thread = null;
 		}
 
-		public void Tick(float deltaTime, float intervalSeconds)
+		public void Tick()
 		{
 			if(disposed)
 				return;

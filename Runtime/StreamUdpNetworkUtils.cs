@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -21,6 +22,12 @@ namespace QuestVision.StreamUdp
 			InterfaceType = interfaceType;
 		}
 	}
+	
+	public enum ADDRESSFAM
+	{
+		IPv4,
+		IPv6
+	}
 
 	public static class StreamUdpNetworkUtils
 	{
@@ -29,7 +36,16 @@ namespace QuestVision.StreamUdp
 			return GetIP(ADDRESSFAM.IPv4);
 		}
 
-		public static string GetIP(ADDRESSFAM addFam)
+		static bool IsValidInterface(NetworkInterface item)
+		{
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
+			return item.NetworkInterfaceType is NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet && item.OperationalStatus == OperationalStatus.Up;
+#else
+    return true;
+#endif
+		}
+
+		static string GetIP(ADDRESSFAM addFam)
 		{
 			if(addFam == ADDRESSFAM.IPv6 && !Socket.OSSupportsIPv6)
 				return null;
@@ -38,26 +54,16 @@ namespace QuestVision.StreamUdp
 
 			foreach(NetworkInterface item in NetworkInterface.GetAllNetworkInterfaces())
 			{
-#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
-				var wireless = NetworkInterfaceType.Wireless80211;
-				var ethernet = NetworkInterfaceType.Ethernet;
-
-				if((item.NetworkInterfaceType == wireless || item.NetworkInterfaceType == ethernet) &&
-				   item.OperationalStatus == OperationalStatus.Up)
-#endif
+				if(IsValidInterface(item))
 				{
+					AddressFamily targetFamily = addFam == ADDRESSFAM.IPv4 
+						? AddressFamily.InterNetwork 
+						: AddressFamily.InterNetworkV6;
+					
 					foreach(UnicastIPAddressInformation ip in item.GetIPProperties().UnicastAddresses)
 					{
-						if(addFam == ADDRESSFAM.IPv4)
-						{
-							if(ip.Address.AddressFamily == AddressFamily.InterNetwork)
-								output = ip.Address.ToString();
-						}
-						else if(addFam == ADDRESSFAM.IPv6)
-						{
-							if(ip.Address.AddressFamily == AddressFamily.InterNetworkV6)
-								output = ip.Address.ToString();
-						}
+						if (ip.Address.AddressFamily == targetFamily)
+							output = ip.Address.ToString();
 					}
 				}
 			}
@@ -67,26 +73,12 @@ namespace QuestVision.StreamUdp
 
 		public static List<LocalIPv4Info> GetActiveIPv4Addresses()
 		{
-			var list = new List<LocalIPv4Info>();
-			foreach(NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
-			{
-				if(ni.OperationalStatus != OperationalStatus.Up ||
-				   ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
-					continue;
-
-				foreach(UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
-				{
-					if(ua.Address.AddressFamily != AddressFamily.InterNetwork)
-						continue;
-					if(IPAddress.IsLoopback(ua.Address))
-						continue;
-
-					IPAddress bcast = StreamUdpProtocol.TryComputeIPv4Broadcast(ua);
-					list.Add(new LocalIPv4Info(ua.Address, bcast, ni.Name, ni.NetworkInterfaceType));
-				}
-			}
-
-			return list;
+			return (from ni in NetworkInterface.GetAllNetworkInterfaces() 
+				where ni.OperationalStatus == OperationalStatus.Up && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback
+				from ua in ni.GetIPProperties().UnicastAddresses 
+				where ua.Address.AddressFamily == AddressFamily.InterNetwork 
+				where !IPAddress.IsLoopback(ua.Address) let bcast = StreamUdpProtocol.TryComputeIPv4Broadcast(ua) 
+				select new LocalIPv4Info(ua.Address, bcast, ni.Name, ni.NetworkInterfaceType)).ToList();
 		}
 
 		public static string FormatLocalIPv4ListForLog()
@@ -96,11 +88,5 @@ namespace QuestVision.StreamUdp
 				sb.AppendLine($"  • {info.Address,-16}  {info.InterfaceName}  ({info.InterfaceType})");
 			return sb.ToString();
 		}
-	}
-
-	public enum ADDRESSFAM
-	{
-		IPv4,
-		IPv6
 	}
 }
